@@ -3094,8 +3094,13 @@ class ShellFileOperations(FileOperations):
         stdout, limit_reason = _search_stdout_and_limit(result)
 
         if not stdout.strip() and not limit_reason:
-            # Try without -printf (BSD find compatibility -- macOS)
-            cmd_simple = f"find {self._escape_shell_arg(path)}{prune_expr}{hidden_filter_expr} -type f -name {self._escape_shell_arg(search_pattern)} " \
+            # Try without -printf (BSD find compatibility -- macOS).
+            # An explicit -print on the keep side is required here: with no
+            # action anywhere in the expression, find (GNU and BSD alike)
+            # applies an implicit -print to the WHOLE expression — including
+            # the prune branch — so the protected directory itself shows up
+            # as a hit while the warning claims it was skipped (#95765).
+            cmd_simple = f"find {self._escape_shell_arg(path)}{prune_expr}{hidden_filter_expr} -type f -name {self._escape_shell_arg(search_pattern)} -print " \
                         f"2>/dev/null | sort -rn{pagination_expr}"
             result = self._exec(cmd_simple, timeout=60)
             stdout, limit_reason = _search_stdout_and_limit(result)
