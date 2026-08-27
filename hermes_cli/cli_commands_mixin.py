@@ -404,7 +404,21 @@ class CLICommandsMixin:
                     "to pick up state.db changes."
                 )
             else:
-                print(f"  Snapshot not found: {snap_id}")
+                # Distinguish "nothing to restore" from "restore refused".
+                # A refused restore means another process still holds
+                # state.db open — the snapshot exists but the live DB was
+                # left untouched (#95763).
+                snap_exists = any(
+                    s.get("id") == snap_id for s in list_quick_snapshots()
+                )
+                if snap_exists:
+                    print(
+                        f"  Restore refused for {snap_id}: another process "
+                        "still holds state.db. Stop the gateway/dashboard "
+                        "and retry."
+                    )
+                else:
+                    print(f"  Snapshot not found: {snap_id}")
 
         elif subcmd == "prune":
             keep = 20
