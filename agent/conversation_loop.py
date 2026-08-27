@@ -625,6 +625,24 @@ def _print_nous_entitlement_guidance(agent, capability: str) -> bool:
     return True
 
 
+def _notify_tool_name_repair(agent: Any, original: str, repaired: str) -> None:
+    """Emit the tool-name auto-repair diagnostic.
+
+    Routed through ``agent._vprint`` (not a bare ``print``) so it honors
+    ``--quiet`` / ``suppress_status_output`` like every neighbouring
+    diagnostic.  A bare print here once made this the single loudest,
+    unsilenceable line in headless logs (#95803: 4.8K lines/24h in one
+    deployment against zero for the gated "Processing N tool call(s)"
+    line directly above it).
+    """
+    if getattr(agent, "quiet_mode", False):
+        return
+    agent._vprint(
+        f"{agent.log_prefix}🔧 Auto-repaired tool name: '{original}' -> '{repaired}'",
+        force=True,
+    )
+
+
 def _system_prompt_for_hooks(api_kwargs: Any, request_messages: Any) -> Any:
     """System prompt as actually sent to the provider, for observability hooks.
 
@@ -7063,7 +7081,7 @@ def run_conversation(
                     if tc.function.name not in agent.valid_tool_names:
                         repaired = agent._repair_tool_call(tc.function.name)
                         if repaired:
-                            print(f"{agent.log_prefix}🔧 Auto-repaired tool name: '{tc.function.name}' -> '{repaired}'")
+                            _notify_tool_name_repair(agent, tc.function.name, repaired)
                             tc.function.name = repaired
                 invalid_tool_calls = [
                     tc.function.name for tc in assistant_message.tool_calls
