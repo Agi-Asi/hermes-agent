@@ -1779,6 +1779,7 @@ def restore_quick_snapshot(
         meta = json.load(f)
 
     restored = 0
+    refused = False
     for rel in meta.get("files", {}):
         # Security: reject absolute paths and traversals in manifest entries
         src = snap_dir / rel
@@ -1806,15 +1807,29 @@ def restore_quick_snapshot(
                 # (gateway, dashboard, another CLI session) see the
                 # restored data instead of continuing to serve stale
                 # cached pages from a replaced inode (issue #65942).
-                _safe_restore_db(src, dst)
+                if not _safe_restore_db(src, dst):
+                    # Fail closed: the backup-API path refused because
+                    # another process holds the DB open. Counting this
+                    # file as restored would make the slash command print
+                    # success while the live state is untouched (#95763).
+                    logger.error(
+                        "Restore of %s from snapshot %s was refused: another "
+                        "process still holds the database open.",
+                        rel, snapshot_id,
+                    )
+                    refused = True
+                else:
+                    restored += 1
             else:
                 shutil.copy2(src, dst)
-            restored += 1
+                restored += 1
         except (OSError, PermissionError) as exc:
             logger.error("Failed to restore %s: %s", rel, exc)
 
     logger.info("Restored %d files from snapshot %s", restored, snapshot_id)
-    return restored > 0
+    # A refused DB restore means the critical state file was NOT restored;
+    # report failure so callers print the refusal instead of success (#95763).
+    return restored > 0 and not refused
 
 
 # Relative path of the cron job database inside HERMES_HOME. Kept in sync with
